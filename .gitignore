@@ -1,0 +1,7 @@
+build/
+resources/vigemclient.dll
+*.obj
+*.res
+*.exp
+*.lib
+*.pdb
