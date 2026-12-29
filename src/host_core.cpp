@@ -45,6 +45,10 @@ ULONGLONG NowMs() {
     return (ULONGLONG)((c.QuadPart * 1000ULL) / (ULONGLONG)g_qpcFreq.QuadPart);
 }
 
+static int ClampInt(int v, int lo, int hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
 void LogInit(bool enable, const std::wstring& path) {
     if (g_logFile) return;  // already opened; keep the existing log contents
     g_logEnabled = enable;
@@ -130,6 +134,63 @@ static void LoadConfig(const std::wstring& path) {
     g_cfg.lightG = getInt(L"Lightbar", L"Green", 200);
     g_cfg.lightB = getInt(L"Lightbar", L"Blue", 0);
 
+    auto getHex = [&](const wchar_t* key, unsigned def) -> unsigned {
+        wchar_t s[64] = {};
+        GetPrivateProfileStringW(L"Health", key, L"", s, 64, path.c_str());
+        if (!s[0]) return def;
+        const wchar_t* p = s;
+        while (*p == L' ' || *p == L'\t') ++p;
+        const int base = (p[0] == L'0' && (p[1] == L'x' || p[1] == L'X')) ? 16 : 10;
+        wchar_t* end = nullptr;
+        const unsigned long v = wcstoul(p, &end, base);
+        return end == p ? def : (unsigned)v;
+    };
+    auto getHealthColor = [&](const wchar_t* key, int def) -> int {
+        return ClampInt(getInt(L"Health", key, def), 0, 255);
+    };
+
+    g_cfg.health = getInt(L"Health", L"Enable", 1) != 0;
+    g_cfg.healthGlobalRva = (DWORD)getHex(L"GlobalOffset", 0x56DBA50);
+    g_cfg.healthRva = (DWORD)getHex(L"HealthOffset", 0x184);
+    g_cfg.healthMaxRva = (DWORD)getHex(L"MaxHealthOffset", 0x188);
+    g_cfg.healthSampleMs = ClampInt(getInt(L"Health", L"SampleMs", 100), 20, 1000);
+    g_cfg.healthAnimMs = ClampInt(getInt(L"Health", L"AnimMs", 50), 10, 250);
+    g_cfg.healthFadeMs = ClampInt(getInt(L"Health", L"FadeMs", 250), 0, 2000);
+    g_cfg.healthBreathPeriodMs =
+        ClampInt(getInt(L"Health", L"BreathPeriodMs", 2000), 200, 10000);
+    g_cfg.healthBreathMin = ClampInt(getInt(L"Health", L"BreathMin", 51), 0, 255);
+    g_cfg.healthGreenFrom = ClampInt(getInt(L"Health", L"GreenFrom", 75), 0, 1000);
+    g_cfg.healthYellowFrom = ClampInt(getInt(L"Health", L"YellowFrom", 50), 0, 1000);
+    g_cfg.healthOrangeFrom = ClampInt(getInt(L"Health", L"OrangeFrom", 31), 0, 1000);
+    g_cfg.healthRedFrom = ClampInt(getInt(L"Health", L"RedFrom", 2), 0, 1000);
+    g_cfg.healthRedSteadyMs = ClampInt(getInt(L"Health", L"RedSteadyMs", 1000), 0, 10000);
+    g_cfg.healthRedFlashCount = ClampInt(getInt(L"Health", L"RedFlashCount", 3), 0, 20);
+    g_cfg.healthRedFlashOnMs = ClampInt(getInt(L"Health", L"RedFlashOnMs", 100), 10, 2000);
+    g_cfg.healthRedFlashOffMs = ClampInt(getInt(L"Health", L"RedFlashOffMs", 100), 10, 2000);
+    if (!(g_cfg.healthGreenFrom >= g_cfg.healthYellowFrom &&
+          g_cfg.healthYellowFrom >= g_cfg.healthOrangeFrom &&
+          g_cfg.healthOrangeFrom >= g_cfg.healthRedFrom)) {
+        g_cfg.healthGreenFrom = 75;
+        g_cfg.healthYellowFrom = 50;
+        g_cfg.healthOrangeFrom = 31;
+        g_cfg.healthRedFrom = 2;
+    }
+    g_cfg.healthFull.r = getHealthColor(L"FullR", 0);
+    g_cfg.healthFull.g = getHealthColor(L"FullG", 255);
+    g_cfg.healthFull.b = getHealthColor(L"FullB", 0);
+    g_cfg.healthGreen.r = getHealthColor(L"GreenR", 0);
+    g_cfg.healthGreen.g = getHealthColor(L"GreenG", 255);
+    g_cfg.healthGreen.b = getHealthColor(L"GreenB", 0);
+    g_cfg.healthYellow.r = getHealthColor(L"YellowR", 255);
+    g_cfg.healthYellow.g = getHealthColor(L"YellowG", 255);
+    g_cfg.healthYellow.b = getHealthColor(L"YellowB", 0);
+    g_cfg.healthOrange.r = getHealthColor(L"OrangeR", 255);
+    g_cfg.healthOrange.g = getHealthColor(L"OrangeG", 128);
+    g_cfg.healthOrange.b = getHealthColor(L"OrangeB", 0);
+    g_cfg.healthRed.r = getHealthColor(L"RedR", 255);
+    g_cfg.healthRed.g = getHealthColor(L"RedG", 0);
+    g_cfg.healthRed.b = getHealthColor(L"RedB", 0);
+
     g_cfg.trigger = getInt(L"AdaptiveTrigger", L"Enable", 1) != 0;
     getStr(L"AdaptiveTrigger", L"RightMode", L"weapon", buf, 64);
     g_cfg.rightMode = ParseMode(buf);
@@ -202,6 +263,9 @@ bool HostCore::CreateVirtualPad(const std::wstring& dir) {
     dir_ = dir;
     LoadConfig(PathJoin(dir, L"dualsense_ds4.ini"));
     LogInit(g_cfg.log, PathJoin(dir, L"dualsense_ds4.log"));
+    Log("health light: enabled=%d global=%#x hp=%#x max=%#x",
+        (int)g_cfg.health, (unsigned)g_cfg.healthGlobalRva,
+        (unsigned)g_cfg.healthRva, (unsigned)g_cfg.healthMaxRva);
     if (!g_cfg.enable) {
         Log("disabled by config");
         return false;
@@ -371,8 +435,10 @@ void HostCore::PumpLoop() {
     const DWORD interval = g_cfg.updateHz > 0 ? (DWORD)(1000 / g_cfg.updateHz) : 0;
     ULONGLONG lastUpdate = 0;
     while (!stop_ && !pumpStop_) {
-        if (!pad_->WaitInput(8)) continue;
-        ULONGLONG now = NowMs();
+        const bool hasInput = pad_->WaitInput(8);
+        const ULONGLONG now = NowMs();
+        healthLight_.Tick(now, pad_);
+        if (!hasInput) continue;
         if (interval && lastUpdate && now - lastUpdate < interval) continue;
         DsInput in;
         if (!pad_->CopyInput(in)) continue;

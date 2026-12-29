@@ -36,7 +36,7 @@ Copy-Item (Join-Path $root 'third_party\vigemclient.dll') `
           (Join-Path $root 'resources\vigemclient.dll') -Force
 
 $srcDir = Join-Path $root 'src'
-$coreSources = @('host_core.cpp', 'dualsense.cpp', 'vigem_host.cpp') |
+$coreSources = @('host_core.cpp', 'dualsense.cpp', 'vigem_host.cpp', 'health.cpp') |
     ForEach-Object { '"' + (Join-Path $srcDir $_) + '"' }
 $coreList = $coreSources -join ' '
 

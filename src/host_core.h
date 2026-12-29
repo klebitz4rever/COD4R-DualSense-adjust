@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <atomic>
 #include <string>
+#include "health.h"
 
 class DualSense;
 class VirtualDs4;
@@ -54,4 +55,5 @@ private:
     std::atomic<unsigned> totalNotifications_{0};
     bool padReady_ = false;
     std::wstring dir_;
+    HealthLight healthLight_;
 };

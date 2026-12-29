@@ -7,6 +7,10 @@
 #include <mutex>
 #include <string>
 
+struct Rgb {
+    int r = 0, g = 0, b = 0;
+};
+
 struct Config {
     bool enable = true;
     bool log = false;
@@ -21,6 +25,30 @@ struct Config {
 
     bool lightbar = true;
     int lightR = 0, lightG = 200, lightB = 0;
+
+    // Health-driven lightbar ([Health])
+    bool health = true;
+    DWORD healthGlobalRva = 0x56DBA50;
+    DWORD healthRva = 0x184;
+    DWORD healthMaxRva = 0x188;
+    int healthSampleMs = 100;
+    int healthAnimMs = 50;
+    int healthFadeMs = 250;
+    int healthBreathPeriodMs = 2000;
+    int healthBreathMin = 51;
+    int healthGreenFrom = 75;
+    int healthYellowFrom = 50;
+    int healthOrangeFrom = 31;
+    int healthRedFrom = 2;
+    int healthRedSteadyMs = 1000;
+    int healthRedFlashCount = 3;
+    int healthRedFlashOnMs = 100;
+    int healthRedFlashOffMs = 100;
+    Rgb healthFull{0, 255, 0};
+    Rgb healthGreen{0, 255, 0};
+    Rgb healthYellow{255, 255, 0};
+    Rgb healthOrange{255, 128, 0};
+    Rgb healthRed{255, 0, 0};
 
     bool trigger = true;
     int rightMode = 2, rightStart = 15, rightEnd = 100, rightStrength = 230, rightFreq = 10;

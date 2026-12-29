@@ -353,7 +353,7 @@ bool DualSense::WriteRaw(const BYTE* data, DWORD len) {
 }
 
 void DualSense::WriterLoop() {
-    int lastL = -1, lastR = -1, lastRt = -1, lastLt = -1;
+    int lastL = -1, lastR = -1, lastLbR = -1, lastLbG = -1, lastLbB = -1;
     ULONGLONG lastSend = 0;
     while (!stop_) {
         WaitForSingleObject(wake_, 8);
@@ -362,12 +362,16 @@ void DualSense::WriterLoop() {
 
         int l = rumbleLeft_.load(std::memory_order_relaxed);
         int r = rumbleRight_.load(std::memory_order_relaxed);
+        int lbR = lbR_.load(std::memory_order_relaxed);
+        int lbG = lbG_.load(std::memory_order_relaxed);
+        int lbB = lbB_.load(std::memory_order_relaxed);
         if (!g_cfg.vibration) {
             l = 0;
             r = 0;
         }
         ULONGLONG now = NowMs();
-        bool changed = (l != lastL || r != lastR);
+        bool changed = (l != lastL || r != lastR ||
+                        lbR != lastLbR || lbG != lastLbG || lbB != lastLbB);
         // Trigger mode changes are detected inside SendReport; keep the
         // keepalive cadence conservative so effects survive without game input.
         ULONGLONG keepalive = (l || r) ? 16 : 500;
@@ -376,6 +380,9 @@ void DualSense::WriterLoop() {
         if (SendReport()) {
             lastL = l;
             lastR = r;
+            lastLbR = lbR;
+            lastLbG = lbG;
+            lastLbB = lbB;
             lastSend = now;
         } else {
             lastSend = now;
